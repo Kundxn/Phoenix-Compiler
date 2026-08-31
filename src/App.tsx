@@ -1,0 +1,566 @@
+import React, { useState, useEffect, useCallback, useRef } from 'react';
+import confetti from 'canvas-confetti';
+import { 
+  Terminal, 
+  Sparkles, 
+  FileText, 
+  Server, 
+  Maximize2, 
+  Minimize2,
+  Code2,
+  Layers,
+  History,
+  X,
+  Play
+} from 'lucide-react';
+import { 
+  SupportedLanguage, 
+  CodeFile, 
+  ExecutionResult, 
+  TestCase, 
+  EditorSettings 
+} from './types';
+import { LANGUAGES } from './data/languages';
+import { Header } from './components/Header';
+import { SidebarNav } from './components/SidebarNav';
+import { FileTabs } from './components/FileTabs';
+import { CodeEditor } from './components/CodeEditor';
+import { ConsoleOutput } from './components/ConsoleOutput';
+import { IoPanel } from './components/IoPanel';
+import { AiAgentPanel } from './components/AiAgentPanel';
+import { SpringBootModal } from './components/SpringBootModal';
+import { TemplatesModal } from './components/TemplatesModal';
+import { SettingsModal } from './components/SettingsModal';
+import { ShareModal } from './components/ShareModal';
+import { StatusBar } from './components/StatusBar';
+
+export default function App() {
+  // State: Language & Code Files
+  const [currentLanguage, setCurrentLanguage] = useState<SupportedLanguage>('java');
+  const [files, setFiles] = useState<CodeFile[]>([
+    {
+      id: 'file-1',
+      name: LANGUAGES['java'].defaultFileName,
+      language: 'java',
+      content: LANGUAGES['java'].defaultCode,
+      isMain: true,
+    }
+  ]);
+  const [activeFileId, setActiveFileId] = useState<string>('file-1');
+
+  // State: Execution
+  const [isRunning, setIsRunning] = useState<boolean>(false);
+  const [executionResult, setExecutionResult] = useState<ExecutionResult | null>(null);
+  const [stdin, setStdin] = useState<string>('');
+  const [testCases, setTestCases] = useState<TestCase[]>([
+    { id: 'tc-1', name: 'Case 1', input: 'Phoenix 2026', expectedOutput: 'Hello, World!\nStandard Input Received: Phoenix 2026' }
+  ]);
+  const [executionHistory, setExecutionHistory] = useState<ExecutionResult[]>([]);
+
+  // State: Right Panel Tab
+  const [rightTab, setRightTab] = useState<'console' | 'io' | 'ai'>('console');
+  const [sidebarTab, setSidebarTab] = useState<string>('files');
+
+  // State: UI & Splitter
+  const [theme, setTheme] = useState<'vs-dark' | 'light' | 'hc-black'>('vs-dark');
+  const [splitPercent, setSplitPercent] = useState<number>(55); // 55% editor, 45% console
+  const [isDragging, setIsDragging] = useState<boolean>(false);
+  const [isFullscreen, setIsFullscreen] = useState<boolean>(false);
+
+  // State: Modals
+  const [springBootModalOpen, setSpringBootModalOpen] = useState<boolean>(false);
+  const [templatesModalOpen, setTemplatesModalOpen] = useState<boolean>(false);
+  const [settingsModalOpen, setSettingsModalOpen] = useState<boolean>(false);
+  const [shareModalOpen, setShareModalOpen] = useState<boolean>(false);
+
+  // State: Editor Preferences
+  const [editorSettings, setEditorSettings] = useState<EditorSettings>({
+    fontSize: 14,
+    tabSize: 4,
+    theme: 'vs-dark',
+    themeName: 'Phoenix Dark',
+    wordWrap: 'on',
+    minimap: true,
+    lineNumbers: 'on',
+    formatOnSave: true,
+    autoCloseBrackets: true,
+  });
+
+  const isDark = theme !== 'light';
+  const containerRef = useRef<HTMLDivElement>(null);
+
+  // Active File
+  const activeFile = files.find(f => f.id === activeFileId) || files[0];
+
+  // Language Change handler
+  const handleLanguageChange = (newLang: SupportedLanguage) => {
+    setCurrentLanguage(newLang);
+    const langConfig = LANGUAGES[newLang];
+    
+    // Update main file or create fresh file for new language
+    const newFileName = langConfig.defaultFileName;
+    setFiles([
+      {
+        id: `file-${Date.now()}`,
+        name: newFileName,
+        language: newLang,
+        content: langConfig.defaultCode,
+        isMain: true,
+      }
+    ]);
+    setActiveFileId(`file-${Date.now()}`);
+    setExecutionResult(null);
+  };
+
+  // Update active file content
+  const handleCodeChange = (newContent: string) => {
+    setFiles(prev => prev.map(f => f.id === activeFileId ? { ...f, content: newContent } : f));
+  };
+
+  // Add new file tab
+  const handleAddFile = () => {
+    const langConfig = LANGUAGES[currentLanguage];
+    const ext = langConfig.defaultFileName.split('.').pop();
+    const count = files.length + 1;
+    const newFile: CodeFile = {
+      id: `file-${Date.now()}`,
+      name: `Module${count}.${ext}`,
+      language: currentLanguage,
+      content: `// Module ${count}\n`,
+    };
+    setFiles(prev => [...prev, newFile]);
+    setActiveFileId(newFile.id);
+  };
+
+  // Close file tab
+  const handleCloseFile = (id: string) => {
+    if (files.length <= 1) return;
+    const remaining = files.filter(f => f.id !== id);
+    setFiles(remaining);
+    if (activeFileId === id) {
+      setActiveFileId(remaining[0].id);
+    }
+  };
+
+  // Reset current code to starter boilerplate
+  const handleResetCode = () => {
+    const langConfig = LANGUAGES[currentLanguage];
+    handleCodeChange(langConfig.boilerplateCode);
+    setExecutionResult(null);
+  };
+
+  // Format Code (Simple JS/TS/General indenter)
+  const handleFormatCode = () => {
+    const content = activeFile.content;
+    const lines = content.split('\n');
+    let indent = 0;
+    const formatted = lines.map(line => {
+      const trimmed = line.trim();
+      if (trimmed.startsWith('}') || trimmed.startsWith(']') || trimmed.startsWith(')')) {
+        indent = Math.max(0, indent - 1);
+      }
+      const indented = ' '.repeat(indent * editorSettings.tabSize) + trimmed;
+      if (trimmed.endsWith('{') || trimmed.endsWith('[') || trimmed.endsWith('(')) {
+        indent++;
+      }
+      return indented;
+    }).join('\n');
+
+    handleCodeChange(formatted);
+  };
+
+  // Primary Code Execution
+  const handleRun = useCallback(async () => {
+    if (isRunning) return;
+
+    setIsRunning(true);
+    setRightTab('console');
+
+    try {
+      const response = await fetch('/api/execute', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          language: currentLanguage,
+          code: activeFile.content,
+          stdin: stdin,
+          timeout: 5000,
+        }),
+      });
+
+      const data: ExecutionResult = await response.json();
+      setExecutionResult(data);
+      setExecutionHistory(prev => [data, ...prev.slice(0, 19)]);
+
+      // Confetti celebration on clean execution without errors
+      if (data.status === 'SUCCESS' && !data.error) {
+        confetti({
+          particleCount: 40,
+          spread: 60,
+          origin: { y: 0.85, x: 0.75 },
+          colors: ['#F97316', '#10B981', '#F59E0B', '#3B82F6'],
+        });
+      }
+    } catch (err: any) {
+      setExecutionResult({
+        output: '',
+        error: 'Execution request failed: ' + err.message,
+        executionTime: '0ms',
+        status: 'ERROR',
+        exitCode: 1,
+      });
+    } finally {
+      setIsRunning(false);
+    }
+  }, [isRunning, currentLanguage, activeFile, stdin]);
+
+  // Run Test Cases
+  const handleRunTestCases = async () => {
+    if (isRunning || testCases.length === 0) return;
+
+    setIsRunning(true);
+    const updatedTestCases = [...testCases];
+
+    for (let i = 0; i < updatedTestCases.length; i++) {
+      const tc = updatedTestCases[i];
+      try {
+        const response = await fetch('/api/execute', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            language: currentLanguage,
+            code: activeFile.content,
+            stdin: tc.input,
+            timeout: 5000,
+          }),
+        });
+        const data: ExecutionResult = await response.json();
+        const actual = data.output.trim();
+        const expected = tc.expectedOutput.trim();
+        const passed = actual === expected || actual.includes(expected);
+
+        updatedTestCases[i] = {
+          ...tc,
+          actualOutput: actual || data.error,
+          status: passed ? 'PASSED' : 'FAILED',
+          executionTime: data.executionTime,
+        };
+      } catch {
+        updatedTestCases[i] = {
+          ...tc,
+          actualOutput: 'Execution error',
+          status: 'FAILED',
+        };
+      }
+    }
+
+    setTestCases(updatedTestCases);
+    setIsRunning(false);
+  };
+
+  // Keyboard shortcut listener (Ctrl+Enter / Cmd+Enter)
+  useEffect(() => {
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') {
+        e.preventDefault();
+        handleRun();
+      }
+      if ((e.ctrlKey || e.metaKey) && e.key === 's') {
+        e.preventDefault();
+        setShareModalOpen(true);
+      }
+    };
+
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [handleRun]);
+
+  // Mouse drag splitter logic
+  const handleMouseDown = () => {
+    setIsDragging(true);
+  };
+
+  useEffect(() => {
+    const handleMouseMove = (e: MouseEvent) => {
+      if (!isDragging || !containerRef.current) return;
+      const rect = containerRef.current.getBoundingClientRect();
+      const newPercent = ((e.clientX - rect.left) / rect.width) * 100;
+      if (newPercent > 20 && newPercent < 80) {
+        setSplitPercent(newPercent);
+      }
+    };
+
+    const handleMouseUp = () => {
+      setIsDragging(false);
+    };
+
+    if (isDragging) {
+      window.addEventListener('mousemove', handleMouseMove);
+      window.addEventListener('mouseup', handleMouseUp);
+    }
+    return () => {
+      window.removeEventListener('mousemove', handleMouseMove);
+      window.removeEventListener('mouseup', handleMouseUp);
+    };
+  }, [isDragging]);
+
+  return (
+    <div className={`w-screen h-screen flex flex-col overflow-hidden font-sans select-none ${
+      isDark ? 'bg-[#0F172A] text-slate-100 dark' : 'bg-[#f4f4f5] text-slate-900'
+    }`}>
+      {/* Top Header Bar */}
+      <Header
+        currentLanguage={currentLanguage}
+        onLanguageChange={handleLanguageChange}
+        onRun={handleRun}
+        isRunning={isRunning}
+        theme={theme}
+        onThemeToggle={() => setTheme(isDark ? 'light' : 'vs-dark')}
+        onOpenSpringBoot={() => setSpringBootModalOpen(true)}
+        onOpenShare={() => setShareModalOpen(true)}
+        onOpenSave={() => setShareModalOpen(true)}
+        onOpenTemplates={() => setTemplatesModalOpen(true)}
+        onResetCode={handleResetCode}
+        onToggleAi={() => setRightTab(prev => prev === 'ai' ? 'console' : 'ai')}
+        isAiActive={rightTab === 'ai'}
+      />
+
+      {/* Main Workspace */}
+      <div className="flex-1 flex overflow-hidden">
+        {/* Leftmost Sidebar Icon Navigation Strip */}
+        <SidebarNav
+          activeTab={sidebarTab}
+          onSelectTab={(tab) => {
+            setSidebarTab(tab);
+            if (tab === 'templates') setTemplatesModalOpen(true);
+            if (tab === 'springboot') setSpringBootModalOpen(true);
+            if (tab === 'settings') setSettingsModalOpen(true);
+            if (tab === 'ai') setRightTab('ai');
+          }}
+          isDark={isDark}
+        />
+
+        {/* Resizable Code Editor & Console Workspace */}
+        <div ref={containerRef} className="flex-1 flex overflow-hidden relative">
+          {/* Left Panel: File Tabs & Code Editor */}
+          <div 
+            style={{ width: `${splitPercent}%` }}
+            className={`h-full flex flex-col overflow-hidden border-r transition-colors ${
+              isDark ? 'border-slate-800' : 'border-slate-300'
+            }`}
+          >
+            {/* File Tab Strip */}
+            <FileTabs
+              files={files}
+              activeFileId={activeFileId}
+              onSelectFile={setActiveFileId}
+              onAddFile={handleAddFile}
+              onCloseFile={handleCloseFile}
+              onFormatCode={handleFormatCode}
+              onResetCode={handleResetCode}
+              isDark={isDark}
+              isFullscreen={isFullscreen}
+              onToggleFullscreen={() => setIsFullscreen(!isFullscreen)}
+              currentLanguage={currentLanguage}
+            />
+
+            {/* Code Editor */}
+            <div className="flex-1 relative overflow-hidden">
+              <CodeEditor
+                language={currentLanguage}
+                value={activeFile.content}
+                onChange={handleCodeChange}
+                settings={editorSettings}
+                onRun={handleRun}
+                isDark={isDark}
+              />
+            </div>
+          </div>
+
+          {/* Draggable Vertical Divider Splitter */}
+          <div
+            onMouseDown={handleMouseDown}
+            className={`w-1.5 h-full cursor-col-resize flex items-center justify-center hover:bg-blue-500 transition-colors z-20 ${
+              isDragging ? 'bg-blue-500' : isDark ? 'bg-slate-800/80' : 'bg-slate-200'
+            }`}
+            title="Drag to resize panels"
+          >
+            <div className="w-0.5 h-8 bg-slate-500/40 rounded-full" />
+          </div>
+
+          {/* Right Panel: Tabbed Console, I/O, AI Agent */}
+          <div 
+            style={{ width: `${100 - splitPercent}%` }}
+            className="h-full flex flex-col overflow-hidden"
+          >
+            {/* Right Top Tab Strip (OneCompiler Style) */}
+            <div className={`h-10 px-2 border-b flex items-center justify-between select-none ${
+              isDark ? 'bg-[#1E293B] border-slate-800' : 'bg-slate-100 border-slate-200'
+            }`}>
+              <div className="flex items-center gap-1">
+                {/* Console Tab */}
+                <button
+                  onClick={() => setRightTab('console')}
+                  className={`flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-semibold transition-all ${
+                    rightTab === 'console'
+                      ? isDark 
+                        ? 'bg-[#0F172A] text-blue-400 shadow-sm border-b-2 border-blue-500' 
+                        : 'bg-white text-blue-600 shadow-sm border-b-2 border-blue-500'
+                      : isDark
+                        ? 'text-slate-400 hover:text-slate-200 hover:bg-slate-800/60'
+                        : 'text-slate-600 hover:text-slate-900 hover:bg-slate-200'
+                  }`}
+                >
+                  <Terminal className="w-3.5 h-3.5" />
+                  <span>Console</span>
+                </button>
+
+                {/* I/O Tab */}
+                <button
+                  onClick={() => setRightTab('io')}
+                  className={`flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-semibold transition-all ${
+                    rightTab === 'io'
+                      ? isDark 
+                        ? 'bg-[#0F172A] text-blue-400 shadow-sm border-b-2 border-blue-500' 
+                        : 'bg-white text-blue-600 shadow-sm border-b-2 border-blue-500'
+                      : isDark
+                        ? 'text-slate-400 hover:text-slate-200 hover:bg-slate-800/60'
+                        : 'text-slate-600 hover:text-slate-900 hover:bg-slate-200'
+                  }`}
+                >
+                  <FileText className="w-3.5 h-3.5" />
+                  <span>I/O</span>
+                </button>
+
+                {/* AI Agent Tab */}
+                <button
+                  onClick={() => setRightTab('ai')}
+                  className={`flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-semibold transition-all ${
+                    rightTab === 'ai'
+                      ? isDark 
+                        ? 'bg-[#0F172A] text-emerald-400 shadow-sm border-b-2 border-emerald-500' 
+                        : 'bg-white text-emerald-600 shadow-sm border-b-2 border-emerald-500'
+                      : isDark
+                        ? 'text-slate-400 hover:text-slate-200 hover:bg-slate-800/60'
+                        : 'text-slate-600 hover:text-slate-900 hover:bg-slate-200'
+                  }`}
+                >
+                  <Sparkles className="w-3.5 h-3.5 text-emerald-400" />
+                  <span>AI Agent</span>
+                </button>
+              </div>
+
+              {/* Spring Boot Backend Quick Link */}
+              <button
+                onClick={() => setSpringBootModalOpen(true)}
+                className={`flex items-center gap-1 px-2 py-1 rounded text-[11px] font-medium transition-colors ${
+                  isDark ? 'text-blue-400 hover:bg-blue-950/40' : 'text-blue-700 hover:bg-blue-100'
+                }`}
+                title="Inspect Java Spring Boot & Docker Architecture"
+              >
+                <Server className="w-3 h-3 text-blue-400" />
+                <span className="hidden xl:inline">Spring Boot & Docker</span>
+              </button>
+            </div>
+
+            {/* Right Panel View Body */}
+            <div className="flex-1 overflow-hidden relative">
+              {rightTab === 'console' && (
+                <ConsoleOutput
+                  result={executionResult}
+                  isRunning={isRunning}
+                  onClear={() => setExecutionResult(null)}
+                  isDark={isDark}
+                  onSendStdin={(val) => {
+                    setStdin(val);
+                    handleRun();
+                  }}
+                />
+              )}
+
+              {rightTab === 'io' && (
+                <IoPanel
+                  stdin={stdin}
+                  onStdinChange={setStdin}
+                  testCases={testCases}
+                  onAddTestCase={() => {
+                    setTestCases(prev => [
+                      ...prev,
+                      {
+                        id: `tc-${Date.now()}`,
+                        name: `Case ${prev.length + 1}`,
+                        input: '',
+                        expectedOutput: '',
+                      }
+                    ]);
+                  }}
+                  onRemoveTestCase={(id) => {
+                    setTestCases(prev => prev.filter(t => t.id !== id));
+                  }}
+                  onUpdateTestCase={(id, field, val) => {
+                    setTestCases(prev => prev.map(t => t.id === id ? { ...t, [field]: val } : t));
+                  }}
+                  onRunTestCases={handleRunTestCases}
+                  isRunning={isRunning}
+                  isDark={isDark}
+                />
+              )}
+
+              {rightTab === 'ai' && (
+                <AiAgentPanel
+                  code={activeFile.content}
+                  language={currentLanguage}
+                  lastError={executionResult?.error}
+                  onApplyCode={handleCodeChange}
+                  isDark={isDark}
+                />
+              )}
+            </div>
+          </div>
+        </div>
+      </div>
+
+      {/* Bottom Status Bar */}
+      <StatusBar
+        language={currentLanguage}
+        isDark={isDark}
+        isRunning={isRunning}
+      />
+
+      {/* Modals */}
+      <SpringBootModal
+        isOpen={springBootModalOpen}
+        onClose={() => setSpringBootModalOpen(false)}
+        isDark={isDark}
+      />
+
+      <TemplatesModal
+        isOpen={templatesModalOpen}
+        onClose={() => setTemplatesModalOpen(false)}
+        onSelectTemplate={(code, lang) => {
+          if (lang !== currentLanguage) {
+            handleLanguageChange(lang);
+          }
+          handleCodeChange(code);
+        }}
+        isDark={isDark}
+      />
+
+      <SettingsModal
+        isOpen={settingsModalOpen}
+        onClose={() => setSettingsModalOpen(false)}
+        settings={editorSettings}
+        onUpdateSettings={(newSettings) => setEditorSettings(prev => ({ ...prev, ...newSettings }))}
+        isDark={isDark}
+      />
+
+      <ShareModal
+        isOpen={shareModalOpen}
+        onClose={() => setShareModalOpen(false)}
+        code={activeFile.content}
+        language={currentLanguage}
+        isDark={isDark}
+      />
+    </div>
+  );
+}

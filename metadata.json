@@ -1,0 +1,6 @@
+{
+  "name": "Phoenix Compiler",
+  "description": "Production-ready web-based online code execution engine mimicking OneCompiler with multi-language execution, Docker sandbox architecture, and AI assistance.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

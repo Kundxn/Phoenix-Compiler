@@ -1,0 +1,16 @@
+version: '3.8'
+
+services:
+  phoenix-backend:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: phoenix-backend
+    ports:
+      - "8080:8080"
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+      - /tmp:/tmp
+    environment:
+      - SPRING_PROFILES_ACTIVE=prod
+    restart: unless-stopped
