@@ -153,6 +153,55 @@ export function runInServerlessSandbox(
         if (col && typeof col === 'object') return Object.prototype.hasOwnProperty.call(col, key);
         return false;
       },
+      sum: (arr: any[], init = 0) =>
+        Array.isArray(arr) ? arr.reduce((acc, v) => acc + Number(v), init) : init,
+      min: (...args: any[]) => {
+        const flat = args.length === 1 && Array.isArray(args[0]) ? args[0] : args;
+        return Math.min(...flat);
+      },
+      max: (...args: any[]) => {
+        const flat = args.length === 1 && Array.isArray(args[0]) ? args[0] : args;
+        return Math.max(...flat);
+      },
+      abs: Math.abs,
+      int: (v: any) => parseInt(String(v), 10) || 0,
+      float: (v: any) => parseFloat(String(v)) || 0,
+      str: (v: any) => formatValue(v),
+      sorted: (arr: any[]) => {
+        if (!Array.isArray(arr)) return [];
+        return [...arr].sort((a, b) =>
+          typeof a === 'number' && typeof b === 'number' ? a - b : String(a).localeCompare(String(b))
+        );
+      },
+      reversed: (arr: any[]) => (Array.isArray(arr) ? [...arr].reverse() : []),
+      System: {
+        out: {
+          println: (val: any = '') => flushPrint(formatValue(val), true),
+          print: (val: any = '') => flushPrint(String(val), false),
+          printf: (fmt: string, ...args: any[]) => flushPrint(formatPrintf(fmt, args), false),
+        },
+        err: {
+          println: (val: any = '') => stderrLines.push(formatValue(val)),
+          print: (val: any = '') => stderrLines.push(String(val)),
+        },
+        in: {},
+      },
+      console: {
+        log: (...args: any[]) => flushPrint(args.map(formatJsArg).join(' '), true),
+        error: (...args: any[]) => stderrLines.push(args.map(formatJsArg).join(' ')),
+        warn: (...args: any[]) => stderrLines.push(args.map(formatJsArg).join(' ')),
+      },
+      require: (mod: string) => {
+        if (mod === 'fs') {
+          return {
+            readFileSync: (fd: number | string) => {
+              if (fd === 0 || fd === '/dev/stdin') return stdinText;
+              throw new Error(`Sandbox fs.readFileSync only supports stdin (fd 0)`);
+            },
+          };
+        }
+        throw new Error(`Module '${mod}' is not available in serverless sandbox`);
+      },
     };
 
     const context = vm.createContext(sandbox);
@@ -188,6 +237,11 @@ export function runInServerlessSandbox(
       memory: '14.8 MB',
     };
   }
+}
+
+function formatJsArg(val: any): string {
+  if (typeof val === 'string') return val;
+  return formatValue(val);
 }
 
 function formatValue(val: any): string {
@@ -250,6 +304,12 @@ function validateSyntax(lang: string, code: string): string | null {
 
 function transpileToVmScript(lang: string, code: string): string {
   switch (lang) {
+    case 'javascript':
+    case 'js':
+      return code;
+    case 'typescript':
+    case 'ts':
+      return stripBasicTypeScriptTypes(code);
     case 'python':
     case 'python3':
       return transpilePython(code);
@@ -270,6 +330,16 @@ function transpileToVmScript(lang: string, code: string): string {
     default:
       return code;
   }
+}
+
+function stripBasicTypeScriptTypes(code: string): string {
+  return code
+    .replace(/\r\n/g, '\n')
+    .replace(/^\s*(?:interface|type)\s+[A-Za-z_]\w*(?:<[^>]*>)?\s*(?:=\s*[^;]+;|\{[\s\S]*?\})\s*$/gm, '')
+    .replace(/(\b(?:const|let|var)\s+[A-Za-z_]\w*)\s*:\s*[^=;]+(?==)/g, '$1 ')
+    .replace(/(\([A-Za-z0-9_,\s:?[\]|<>]*\))\s*:\s*[A-Za-z0-9_[\]|<>\s]+\s*(?=\{|=>)/g, '$1 ')
+    .replace(/([A-Za-z_]\w*)\s*:\s*(?:number|string|boolean|any|void|unknown|never|object|(?:number|string|boolean|any)\[\])(?=\s*[,)])/g, '$1')
+    .replace(/\s+as\s+(?:number|string|boolean|any|unknown|const|[A-Za-z_]\w*(?:\[\])?)/g, '');
 }
 
 function transpilePython(code: string): string {

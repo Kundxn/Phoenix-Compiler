@@ -6,7 +6,7 @@ import {
   handleExecute,
   handleAiChat,
   handleAiAnalyze,
-} from './server/handlers';
+} from './server/handlers.js';
 
 const app = express();
 const PORT = 3000;
