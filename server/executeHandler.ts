@@ -60,18 +60,27 @@ export async function readJsonBody(req: any): Promise<any> {
   });
 }
 
-// Health check
-export function handleHealth(_req: any, res: any) {
-  const apiKey = (
+export function resolveGeminiApiKey(): string | null {
+  const raw =
     process.env.GEMINI_API_KEY ||
     process.env.GOOGLE_API_KEY ||
     process.env.GOOGLE_GENERATIVE_AI_API_KEY ||
-    ''
-  ).trim();
+    process.env.VITE_GEMINI_API_KEY ||
+    process.env.NEXT_PUBLIC_GEMINI_API_KEY ||
+    '';
+  const trimmed = raw.trim().replace(/^["']|["']$/g, '').trim();
+  if (!trimmed || trimmed === 'MY_GEMINI_API_KEY') {
+    return null;
+  }
+  return trimmed;
+}
+
+// Health check
+export function handleHealth(_req: any, res: any) {
   return sendJson(res, 200, {
     status: 'UP',
     engine: 'Phoenix Compiler Engine v1.0',
-    geminiEnabled: Boolean(apiKey && apiKey !== 'MY_GEMINI_API_KEY'),
+    geminiEnabled: Boolean(resolveGeminiApiKey()),
     timestamp: new Date().toISOString(),
   });
 }

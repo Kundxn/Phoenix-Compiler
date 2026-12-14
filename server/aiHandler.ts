@@ -1,18 +1,5 @@
 import { GoogleGenAI, ThinkingLevel, Type } from '@google/genai';
-import { readJsonBody, sendJson } from './executeHandler.js';
-
-function resolveGeminiApiKey(): string | null {
-  const raw =
-    process.env.GEMINI_API_KEY ||
-    process.env.GOOGLE_API_KEY ||
-    process.env.GOOGLE_GENERATIVE_AI_API_KEY ||
-    '';
-  const trimmed = raw.trim();
-  if (!trimmed || trimmed === 'MY_GEMINI_API_KEY') {
-    return null;
-  }
-  return trimmed;
-}
+import { readJsonBody, resolveGeminiApiKey, sendJson } from './executeHandler.js';
 
 let aiClient: GoogleGenAI | null = null;
 let cachedKey: string | null = null;
@@ -34,7 +21,7 @@ function getGenAI(): GoogleGenAI | null {
 }
 
 const MISSING_KEY_ERROR =
-  'Gemini API key is not configured on the server. Add GEMINI_API_KEY in Vercel Project Settings -> Environment Variables and redeploy.';
+  'Gemini API key is missing on Vercel. Open Vercel Dashboard -> Project Settings -> Environment Variables, add GEMINI_API_KEY (enable Production & Preview), Save, and Redeploy your latest deployment.';
 
 // AI Streaming Chat & Code Assistant (Gemini API)
 export async function handleAiChat(req: any, res: any) {
