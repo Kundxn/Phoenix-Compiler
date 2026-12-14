@@ -164,6 +164,29 @@ export default function App() {
     handleCodeChange(formatted);
   };
 
+  const parseExecutionResponse = async (response: Response): Promise<ExecutionResult> => {
+    const raw = await response.text();
+    try {
+      const parsed = JSON.parse(raw) as ExecutionResult;
+      if (!response.ok && !parsed.error) {
+        return {
+          output: '',
+          error: `Execution service returned status ${response.status}.`,
+          executionTime: '0ms',
+          status: 'ERROR',
+          exitCode: 1,
+        };
+      }
+      return parsed;
+    } catch {
+      throw new Error(
+        raw
+          ? `Server returned non-JSON response (${response.status}): ${raw.slice(0, 120)}`
+          : `Execution service returned empty response (${response.status}).`
+      );
+    }
+  };
+
   // Primary Code Execution
   const handleRun = useCallback(async () => {
     if (isRunning) return;
@@ -184,7 +207,7 @@ export default function App() {
         }),
       });
 
-      const data: ExecutionResult = await response.json();
+      const data = await parseExecutionResponse(response);
       setExecutionResult(data);
       setExecutionHistory(prev => [data, ...prev.slice(0, 19)]);
 
@@ -230,8 +253,8 @@ export default function App() {
             timeout: 5000,
           }),
         });
-        const data: ExecutionResult = await response.json();
-        const actual = data.output.trim();
+        const data = await parseExecutionResponse(response);
+        const actual = (data.output || '').trim();
         const expected = tc.expectedOutput.trim();
         const passed = actual === expected || actual.includes(expected);
 
@@ -241,10 +264,10 @@ export default function App() {
           status: passed ? 'PASSED' : 'FAILED',
           executionTime: data.executionTime,
         };
-      } catch {
+      } catch (err: any) {
         updatedTestCases[i] = {
           ...tc,
-          actualOutput: 'Execution error',
+          actualOutput: err?.message || 'Execution error',
           status: 'FAILED',
         };
       }
