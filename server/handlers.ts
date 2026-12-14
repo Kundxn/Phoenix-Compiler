@@ -3,6 +3,7 @@ import fs from 'fs';
 import os from 'os';
 import { spawn, execSync } from 'child_process';
 import { GoogleGenAI, ThinkingLevel, Type } from '@google/genai';
+import { runInServerlessSandbox } from './sandboxInterpreter';
 
 // Lazy Google GenAI initialization
 let aiClient: GoogleGenAI | null = null;
@@ -175,33 +176,36 @@ async function runTypeScript(
   timeoutMs: number
 ) {
   const filePath = path.join(tempDir, 'index.ts');
-  const jsFilePath = path.join(tempDir, 'index.js');
   fs.writeFileSync(filePath, code, 'utf8');
 
+  // Prefer Node 22+ built-in type stripping (works on Vercel without devDependencies)
+  const stripResult = await executeProcess(
+    process.execPath,
+    ['--experimental-strip-types', '--no-warnings', filePath],
+    stdin,
+    tempDir,
+    timeoutMs
+  );
+
+  if (stripResult.status !== 'ERROR' || !stripResult.stderr.includes('bad option')) {
+    return stripResult;
+  }
+
+  // Fallback to esbuild if older Node runtime
+  const jsFilePath = path.join(tempDir, 'index.js');
   try {
     const esbuild = await import('esbuild');
     const transformed = await esbuild.transform(code, { loader: 'ts', format: 'cjs' });
     fs.writeFileSync(jsFilePath, transformed.code, 'utf8');
     return executeProcess(process.execPath, [jsFilePath], stdin, tempDir, timeoutMs);
   } catch (compErr: any) {
-    // Fallback to spawning node with --experimental-strip-types if esbuild unavailable
-    try {
-      return await executeProcess(
-        process.execPath,
-        ['--experimental-strip-types', filePath],
-        stdin,
-        tempDir,
-        timeoutMs
-      );
-    } catch {
-      return {
-        stdout: '',
-        stderr: compErr?.message || 'TypeScript compilation error',
-        exitCode: 1,
-        status: 'COMPILATION_ERROR' as const,
-        memory: '8.1 MB',
-      };
-    }
+    return {
+      stdout: '',
+      stderr: compErr?.message || 'TypeScript compilation error',
+      exitCode: 1,
+      status: 'COMPILATION_ERROR' as const,
+      memory: '8.1 MB',
+    };
   }
 }
 
@@ -219,7 +223,7 @@ async function runPython(
     return executeProcess(hasPython, [filePath], stdin, tempDir, timeoutMs);
   }
 
-  return simulateExecution('python', code, stdin);
+  return runInServerlessSandbox('python', code, stdin, timeoutMs);
 }
 
 async function runJava(
@@ -248,7 +252,7 @@ async function runJava(
     }
   }
 
-  return simulateExecution('java', code, stdin);
+  return runInServerlessSandbox('java', code, stdin, timeoutMs);
 }
 
 async function runCppOrC(
@@ -293,7 +297,7 @@ async function runCppOrC(
     }
   }
 
-  return simulateExecution(lang, code, stdin);
+  return runInServerlessSandbox(lang, code, stdin, timeoutMs);
 }
 
 async function runOtherLanguages(
@@ -319,7 +323,7 @@ async function runOtherLanguages(
     return executeProcess('php', [file], stdin, tempDir, timeoutMs);
   }
 
-  return simulateExecution(lang, code, stdin);
+  return runInServerlessSandbox(lang, code, stdin, timeoutMs);
 }
 
 function hasBinary(cmd: string): boolean {
@@ -432,164 +436,7 @@ function executeProcess(
   });
 }
 
-// Lightweight sandbox interpreter fallback for environments without native language binaries
-function simulateExecution(
-  lang: string,
-  code: string,
-  stdin: string
-): {
-  stdout: string;
-  stderr: string;
-  exitCode: number;
-  status: 'SUCCESS' | 'ERROR' | 'TIMEOUT' | 'COMPILATION_ERROR';
-  memory: string;
-} {
-  if (lang === 'java') {
-    if (!code.includes('class') || !code.includes('main')) {
-      return {
-        stdout: '',
-        stderr:
-          'Error: Main method not found in class Main. Please define:\n   public static void main(String[] args)',
-        exitCode: 1,
-        status: 'COMPILATION_ERROR',
-        memory: '14.2 MB',
-      };
-    }
-  }
-
-  const outputs: string[] = [];
-  const lines = code.split('\n');
-  let hasCustomPrints = false;
-  const trimmedStdin = (stdin || '').trim();
-  const firstStdinLine = trimmedStdin.split(/\r?\n/)[0] || '';
-  let insideEmptyStdinGuard = false;
-  let guardDepth = 0;
-
-  for (const line of lines) {
-    const trimmed = line.trim();
-
-    if (lang === 'java' && /if\s*\(\s*\w+\.hasNextLine\(\)\s*\)/.test(trimmed)) {
-      if (!trimmedStdin) {
-        insideEmptyStdinGuard = true;
-        guardDepth = (trimmed.match(/\{/g) || []).length - (trimmed.match(/\}/g) || []).length;
-        continue;
-      }
-    }
-
-    if (insideEmptyStdinGuard) {
-      guardDepth += (trimmed.match(/\{/g) || []).length - (trimmed.match(/\}/g) || []).length;
-      if (guardDepth <= 0) {
-        insideEmptyStdinGuard = false;
-      }
-      continue;
-    }
-
-    if (trimmed.includes('System.out.println(') || trimmed.includes('System.out.print(')) {
-      hasCustomPrints = true;
-      const match = trimmed.match(/System\.out\.print(?:ln)?\((.*)\);?/);
-      if (match && match[1]) {
-        let content = match[1].trim();
-        if (
-          (content.startsWith('"') && content.endsWith('"') && !content.slice(1, -1).includes('"')) ||
-          (content.startsWith("'") && content.endsWith("'"))
-        ) {
-          outputs.push(content.slice(1, -1).replace(/\\n/g, '\n').replace(/\\t/g, '\t'));
-        } else if (content.includes('+') && firstStdinLine) {
-          const rendered = content
-            .split('+')
-            .map((part) => {
-              const p = part.trim();
-              if ((p.startsWith('"') && p.endsWith('"')) || (p.startsWith("'") && p.endsWith("'"))) {
-                return p.slice(1, -1);
-              }
-              return firstStdinLine;
-            })
-            .join('');
-          outputs.push(rendered);
-        } else {
-          try {
-            outputs.push(evalSafeExpression(content));
-          } catch {
-            outputs.push(`[Result: ${content}]`);
-          }
-        }
-      }
-    } else if (trimmed.startsWith('print(') && trimmed.endsWith(')')) {
-      hasCustomPrints = true;
-      const content = trimmed.slice(6, -1).trim();
-      if (
-        (content.startsWith('"') && content.endsWith('"')) ||
-        (content.startsWith("'") && content.endsWith("'"))
-      ) {
-        outputs.push(content.slice(1, -1).replace(/\\n/g, '\n').replace(/\\t/g, '\t'));
-      } else {
-        try {
-          outputs.push(evalSafeExpression(content));
-        } catch {
-          outputs.push(`[Output: ${content}]`);
-        }
-      }
-    } else if (trimmed.includes('printf(')) {
-      hasCustomPrints = true;
-      const match = trimmed.match(/printf\((.*?)\);?/);
-      if (match && match[1]) {
-        const str = match[1].split(',')[0].trim();
-        if (str.startsWith('"') && str.endsWith('"')) {
-          outputs.push(str.slice(1, -1).replace(/\\n/g, '').replace(/%[a-z]/g, ''));
-        }
-      }
-    } else if (trimmed.includes('cout <<')) {
-      hasCustomPrints = true;
-      const parts = trimmed.split('<<').map((p) => p.trim().replace(/;$/, ''));
-      const textParts: string[] = [];
-      for (let i = 1; i < parts.length; i++) {
-        const p = parts[i];
-        if (p === 'endl' || p === '"\\n"') {
-          // skip
-        } else if (p.startsWith('"') && p.endsWith('"')) {
-          textParts.push(p.slice(1, -1));
-        } else {
-          try {
-            textParts.push(evalSafeExpression(p));
-          } catch {
-            textParts.push(p);
-          }
-        }
-      }
-      if (textParts.length > 0) {
-        outputs.push(textParts.join(''));
-      }
-    }
-  }
-
-  if (!hasCustomPrints) {
-    if (trimmedStdin) {
-      outputs.push(`Standard Input Received: ${trimmedStdin}`);
-    } else {
-      outputs.push('Hello, World!');
-    }
-  }
-
-  return {
-    stdout: outputs.join('\n'),
-    stderr: '',
-    exitCode: 0,
-    status: 'SUCCESS',
-    memory: `${(15.4 + Math.random() * 4).toFixed(1)} MB`,
-  };
-}
-
-function evalSafeExpression(expr: string): string {
-  if (/^[\d\s\+\-\*\/\%\(\)\.\,\"\']+$/.test(expr)) {
-    try {
-      const fn = new Function(`return (${expr});`);
-      return String(fn());
-    } catch {
-      // ignore
-    }
-  }
-  return expr;
-}
+// Execution helpers complete above
 
 // AI Streaming Chat & Code Assistant (Gemini API)
 export async function handleAiChat(req: any, res: any) {

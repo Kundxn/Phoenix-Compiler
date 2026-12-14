@@ -15,12 +15,14 @@ interface StatusBarProps {
   language: SupportedLanguage;
   isDark: boolean;
   isRunning: boolean;
+  tabSize?: number;
 }
 
 export const StatusBar: React.FC<StatusBarProps> = ({
   language,
   isDark,
   isRunning,
+  tabSize = 4,
 }) => {
   const langCfg = LANGUAGES[language];
 
@@ -46,7 +48,7 @@ export const StatusBar: React.FC<StatusBarProps> = ({
 
         <div className="hidden sm:flex items-center gap-1.5 text-slate-400">
           <Terminal className="w-3 h-3 text-slate-400" />
-          <span>Docker Sandbox Engine</span>
+          <span>Phoenix Sandbox</span>
         </div>
 
         <div className="hidden md:flex items-center gap-1.5 text-slate-400">
@@ -57,7 +59,7 @@ export const StatusBar: React.FC<StatusBarProps> = ({
 
       {/* Right meta info */}
       <div className="flex items-center gap-3">
-        <div className="hidden lg:inline text-slate-500">Spaces: 4</div>
+        <div className="hidden lg:inline text-slate-500">Spaces: {tabSize}</div>
         <div className="hidden sm:inline text-slate-500">UTF-8</div>
         <div className="flex items-center gap-1 font-medium text-blue-400">
           <span>{langCfg.name}</span>

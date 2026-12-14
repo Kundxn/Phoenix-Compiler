@@ -28,22 +28,109 @@ import { ConsoleOutput } from './components/ConsoleOutput';
 import { IoPanel } from './components/IoPanel';
 import { AiAgentPanel } from './components/AiAgentPanel';
 import { SettingsModal } from './components/SettingsModal';
-import { ShareModal } from './components/ShareModal';
+import { ShareModal, decodeSnippetParam } from './components/ShareModal';
+import { HistoryModal } from './components/HistoryModal';
 import { StatusBar } from './components/StatusBar';
 
-export default function App() {
-  // State: Language & Code Files
-  const [currentLanguage, setCurrentLanguage] = useState<SupportedLanguage>('java');
-  const [files, setFiles] = useState<CodeFile[]>([
-    {
-      id: 'file-1',
-      name: LANGUAGES['java'].defaultFileName,
-      language: 'java',
-      content: LANGUAGES['java'].defaultCode,
-      isMain: true,
+const STORAGE_WORKSPACE_KEY = 'phoenix_workspace_v1';
+const STORAGE_SETTINGS_KEY = 'phoenix_settings_v1';
+
+const DEFAULT_EDITOR_SETTINGS: EditorSettings = {
+  fontSize: 14,
+  tabSize: 4,
+  theme: 'vs-dark',
+  themeName: 'Phoenix Dark',
+  wordWrap: 'on',
+  minimap: true,
+  lineNumbers: 'on',
+  formatOnSave: true,
+  autoCloseBrackets: true,
+};
+
+function getInitialWorkspace(): {
+  language: SupportedLanguage;
+  files: CodeFile[];
+  activeFileId: string;
+} {
+  try {
+    const params = new URLSearchParams(window.location.search);
+    const shared = params.get('s');
+    if (shared) {
+      const decoded = decodeSnippetParam(shared);
+      if (decoded) {
+        const cfg = LANGUAGES[decoded.language];
+        const id = 'file-shared-1';
+        return {
+          language: decoded.language,
+          files: [
+            {
+              id,
+              name: cfg.defaultFileName,
+              language: decoded.language,
+              content: decoded.code,
+              isMain: true,
+            },
+          ],
+          activeFileId: id,
+        };
+      }
     }
-  ]);
-  const [activeFileId, setActiveFileId] = useState<string>('file-1');
+
+    const savedRaw = localStorage.getItem(STORAGE_WORKSPACE_KEY);
+    if (savedRaw) {
+      const parsed = JSON.parse(savedRaw);
+      if (
+        parsed &&
+        typeof parsed.language === 'string' &&
+        parsed.language in LANGUAGES &&
+        Array.isArray(parsed.files) &&
+        parsed.files.length > 0
+      ) {
+        return {
+          language: parsed.language as SupportedLanguage,
+          files: parsed.files,
+          activeFileId: parsed.activeFileId || parsed.files[0].id,
+        };
+      }
+    }
+  } catch {
+    // ignore storage/parse errors
+  }
+
+  return {
+    language: 'java',
+    files: [
+      {
+        id: 'file-1',
+        name: LANGUAGES['java'].defaultFileName,
+        language: 'java',
+        content: LANGUAGES['java'].defaultCode,
+        isMain: true,
+      },
+    ],
+    activeFileId: 'file-1',
+  };
+}
+
+function getInitialSettings(): EditorSettings {
+  try {
+    const raw = localStorage.getItem(STORAGE_SETTINGS_KEY);
+    if (raw) {
+      return { ...DEFAULT_EDITOR_SETTINGS, ...JSON.parse(raw) };
+    }
+  } catch {
+    // ignore
+  }
+  return DEFAULT_EDITOR_SETTINGS;
+}
+
+export default function App() {
+  const initialWorkspace = useRef(getInitialWorkspace()).current;
+
+  // State: Language & Code Files
+  const [currentLanguage, setCurrentLanguage] = useState<SupportedLanguage>(initialWorkspace.language);
+  const [files, setFiles] = useState<CodeFile[]>(initialWorkspace.files);
+  const [activeFileId, setActiveFileId] = useState<string>(initialWorkspace.activeFileId);
 
   // State: Execution
   const [isRunning, setIsRunning] = useState<boolean>(false);
@@ -63,26 +150,59 @@ export default function App() {
   const [splitPercent, setSplitPercent] = useState<number>(55); // 55% editor, 45% console
   const [isDragging, setIsDragging] = useState<boolean>(false);
   const [isRightPanelOpen, setIsRightPanelOpen] = useState<boolean>(true);
+  const [isSaved, setIsSaved] = useState<boolean>(false);
 
   // State: Modals
   const [settingsModalOpen, setSettingsModalOpen] = useState<boolean>(false);
   const [shareModalOpen, setShareModalOpen] = useState<boolean>(false);
+  const [historyModalOpen, setHistoryModalOpen] = useState<boolean>(false);
 
   // State: Editor Preferences
-  const [editorSettings, setEditorSettings] = useState<EditorSettings>({
-    fontSize: 14,
-    tabSize: 4,
-    theme: 'vs-dark',
-    themeName: 'Phoenix Dark',
-    wordWrap: 'on',
-    minimap: true,
-    lineNumbers: 'on',
-    formatOnSave: true,
-    autoCloseBrackets: true,
-  });
+  const [editorSettings, setEditorSettings] = useState<EditorSettings>(getInitialSettings);
 
   const isDark = theme !== 'light';
   const containerRef = useRef<HTMLDivElement>(null);
+
+  // Persist workspace & settings locally
+  useEffect(() => {
+    try {
+      localStorage.setItem(
+        STORAGE_WORKSPACE_KEY,
+        JSON.stringify({
+          language: currentLanguage,
+          files,
+          activeFileId,
+        })
+      );
+    } catch {
+      // ignore storage quota errors
+    }
+  }, [currentLanguage, files, activeFileId]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(STORAGE_SETTINGS_KEY, JSON.stringify(editorSettings));
+    } catch {
+      // ignore
+    }
+  }, [editorSettings]);
+
+  const handleSaveWorkspace = useCallback(() => {
+    try {
+      localStorage.setItem(
+        STORAGE_WORKSPACE_KEY,
+        JSON.stringify({
+          language: currentLanguage,
+          files,
+          activeFileId,
+        })
+      );
+      setIsSaved(true);
+      setTimeout(() => setIsSaved(false), 1600);
+    } catch {
+      // ignore
+    }
+  }, [currentLanguage, files, activeFileId]);
 
   // Active File
   const activeFile = files.find(f => f.id === activeFileId) || files[0];
@@ -91,19 +211,17 @@ export default function App() {
   const handleLanguageChange = (newLang: SupportedLanguage) => {
     setCurrentLanguage(newLang);
     const langConfig = LANGUAGES[newLang];
-    
-    // Update main file or create fresh file for new language
-    const newFileName = langConfig.defaultFileName;
+    const newId = `file-${Date.now()}`;
     setFiles([
       {
-        id: `file-${Date.now()}`,
-        name: newFileName,
+        id: newId,
+        name: langConfig.defaultFileName,
         language: newLang,
         content: langConfig.defaultCode,
         isMain: true,
       }
     ]);
-    setActiveFileId(`file-${Date.now()}`);
+    setActiveFileId(newId);
     setExecutionResult(null);
   };
 
@@ -188,9 +306,10 @@ export default function App() {
   };
 
   // Primary Code Execution
-  const handleRun = useCallback(async () => {
+  const handleRun = useCallback(async (overrideStdin?: string) => {
     if (isRunning) return;
 
+    const effectiveStdin = typeof overrideStdin === 'string' ? overrideStdin : stdin;
     setIsRunning(true);
     setIsRightPanelOpen(true);
     setRightTab('console');
@@ -202,14 +321,19 @@ export default function App() {
         body: JSON.stringify({
           language: currentLanguage,
           code: activeFile.content,
-          stdin: stdin,
+          stdin: effectiveStdin,
           timeout: 5000,
         }),
       });
 
       const data = await parseExecutionResponse(response);
-      setExecutionResult(data);
-      setExecutionHistory(prev => [data, ...prev.slice(0, 19)]);
+      const resultWithLang: ExecutionResult = {
+        ...data,
+        language: currentLanguage,
+        timestamp: data.timestamp || Date.now(),
+      };
+      setExecutionResult(resultWithLang);
+      setExecutionHistory(prev => [resultWithLang, ...prev.slice(0, 19)]);
 
       // Confetti celebration on clean execution without errors
       if (data.status === 'SUCCESS' && !data.error) {
@@ -221,13 +345,17 @@ export default function App() {
         });
       }
     } catch (err: any) {
-      setExecutionResult({
+      const errRes: ExecutionResult = {
         output: '',
         error: 'Execution request failed: ' + err.message,
         executionTime: '0ms',
         status: 'ERROR',
         exitCode: 1,
-      });
+        language: currentLanguage,
+        timestamp: Date.now(),
+      };
+      setExecutionResult(errRes);
+      setExecutionHistory(prev => [errRes, ...prev.slice(0, 19)]);
     } finally {
       setIsRunning(false);
     }
@@ -277,7 +405,7 @@ export default function App() {
     setIsRunning(false);
   };
 
-  // Keyboard shortcut listener (Ctrl+Enter / Cmd+Enter)
+  // Keyboard shortcut listener (Ctrl+Enter / Cmd+Enter, Ctrl+S / Cmd+S)
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
       if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') {
@@ -286,13 +414,13 @@ export default function App() {
       }
       if ((e.ctrlKey || e.metaKey) && e.key === 's') {
         e.preventDefault();
-        setShareModalOpen(true);
+        handleSaveWorkspace();
       }
     };
 
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [handleRun]);
+  }, [handleRun, handleSaveWorkspace]);
 
   // Mouse drag splitter logic
   const handleMouseDown = () => {
@@ -331,11 +459,12 @@ export default function App() {
       <Header
         currentLanguage={currentLanguage}
         onLanguageChange={handleLanguageChange}
-        onRun={handleRun}
+        onRun={() => handleRun()}
         isRunning={isRunning}
         theme={theme}
         onOpenShare={() => setShareModalOpen(true)}
-        onOpenSave={() => setShareModalOpen(true)}
+        onOpenSave={handleSaveWorkspace}
+        isSaved={isSaved}
         onResetCode={handleResetCode}
         onToggleAi={() => {
           if (!isRightPanelOpen) {
@@ -356,6 +485,7 @@ export default function App() {
           onSelectTab={(tab) => {
             setSidebarTab(tab);
             if (tab === 'settings') setSettingsModalOpen(true);
+            if (tab === 'history') setHistoryModalOpen(true);
             if (tab === 'ai') {
               setIsRightPanelOpen(true);
               setRightTab('ai');
@@ -505,7 +635,7 @@ export default function App() {
                   isDark={isDark}
                   onSendStdin={(val) => {
                     setStdin(val);
-                    handleRun();
+                    handleRun(val);
                   }}
                 />
               )}
@@ -559,6 +689,7 @@ export default function App() {
         language={currentLanguage}
         isDark={isDark}
         isRunning={isRunning}
+        tabSize={editorSettings.tabSize}
       />
 
       {/* Modals */}
@@ -575,6 +706,20 @@ export default function App() {
         onClose={() => setShareModalOpen(false)}
         code={activeFile.content}
         language={currentLanguage}
+        fileName={activeFile.name}
+        isDark={isDark}
+      />
+
+      <HistoryModal
+        isOpen={historyModalOpen}
+        onClose={() => setHistoryModalOpen(false)}
+        history={executionHistory}
+        onClearHistory={() => setExecutionHistory([])}
+        onLoadResult={(res) => {
+          setExecutionResult(res);
+          setIsRightPanelOpen(true);
+          setRightTab('console');
+        }}
         isDark={isDark}
       />
     </div>

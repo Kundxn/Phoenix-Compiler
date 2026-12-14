@@ -22,6 +22,7 @@ interface HeaderProps {
   theme: 'vs-dark' | 'light' | 'hc-black';
   onOpenShare: () => void;
   onOpenSave: () => void;
+  isSaved?: boolean;
   onResetCode: () => void;
   onToggleAi: () => void;
   isAiActive: boolean;
@@ -35,6 +36,7 @@ export const Header: React.FC<HeaderProps> = ({
   theme,
   onOpenShare,
   onOpenSave,
+  isSaved = false,
   onResetCode,
   onToggleAi,
   isAiActive,
@@ -227,12 +229,20 @@ export const Header: React.FC<HeaderProps> = ({
         <button
           onClick={onOpenSave}
           className={`hidden sm:flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-medium border transition-colors ${
-            isDark ? 'border-slate-700 hover:bg-slate-800 text-slate-300' : 'border-slate-300 hover:bg-slate-100'
+            isSaved
+              ? 'border-emerald-500/40 bg-emerald-500/15 text-emerald-300'
+              : isDark
+                ? 'border-slate-700 hover:bg-slate-800 text-slate-300'
+                : 'border-slate-300 hover:bg-slate-100'
           }`}
-          title="Save snippet locally"
+          title="Save workspace locally (Ctrl + S)"
         >
-          <Save className="w-3.5 h-3.5 text-slate-400" />
-          <span className="hidden lg:inline">Save</span>
+          {isSaved ? (
+            <Check className="w-3.5 h-3.5 text-emerald-400" />
+          ) : (
+            <Save className="w-3.5 h-3.5 text-slate-400" />
+          )}
+          <span className="hidden lg:inline">{isSaved ? 'Saved' : 'Save'}</span>
         </button>
 
         {/* Share Code */}

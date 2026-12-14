@@ -42,6 +42,7 @@ export interface ExecutionResult {
   status: 'SUCCESS' | 'ERROR' | 'TIMEOUT' | 'MEMORY_LIMIT_EXCEEDED' | 'COMPILATION_ERROR';
   exitCode?: number;
   timestamp?: number;
+  language?: SupportedLanguage;
 }
 
 export interface TestCase {
