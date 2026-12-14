@@ -206,10 +206,11 @@ export const AiAgentPanel: React.FC<AiAgentPanelProps> = ({
   }, []);
 
   const sendMessage = useCallback(
-    async (promptText: string) => {
+    async (promptText: string, options?: { isRetry?: boolean }) => {
       const trimmed = promptText.trim();
       if (!trimmed || isStreaming) return;
 
+      const isRetry = Boolean(options?.isRetry);
       setLastFailedPrompt(null);
       const userMsg: ChatMessage = {
         id: `u-${Date.now()}`,
@@ -223,12 +224,18 @@ export const AiAgentPanel: React.FC<AiAgentPanelProps> = ({
         text: '',
       };
 
-      const historyForApi = [...messages.filter((m) => !m.isError), userMsg].map((m) => ({
+      const cleanHistory = messages.filter((m) => !m.isError);
+      const historyForApi = (isRetry ? cleanHistory : [...cleanHistory, userMsg]).map((m) => ({
         role: m.role,
         text: m.text,
       }));
 
-      setMessages((prev) => [...prev, userMsg, assistantPlaceholder]);
+      setMessages((prev) => {
+        const withoutErrors = prev.filter((m) => !m.isError);
+        return isRetry
+          ? [...withoutErrors, assistantPlaceholder]
+          : [...prev, userMsg, assistantPlaceholder];
+      });
       setIsStreaming(true);
 
       const controller = new AbortController();
@@ -500,7 +507,7 @@ export const AiAgentPanel: React.FC<AiAgentPanelProps> = ({
                   </div>
                   {lastFailedPrompt && (
                     <button
-                      onClick={() => sendMessage(lastFailedPrompt)}
+                      onClick={() => sendMessage(lastFailedPrompt, { isRetry: true })}
                       className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-rose-500/20 hover:bg-rose-500/30 text-rose-200 text-[11px] font-medium transition-colors"
                     >
                       <RotateCcw className="w-3 h-3" />

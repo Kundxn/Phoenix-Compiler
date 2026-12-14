@@ -62,10 +62,16 @@ export async function readJsonBody(req: any): Promise<any> {
 
 // Health check
 export function handleHealth(_req: any, res: any) {
+  const apiKey = (
+    process.env.GEMINI_API_KEY ||
+    process.env.GOOGLE_API_KEY ||
+    process.env.GOOGLE_GENERATIVE_AI_API_KEY ||
+    ''
+  ).trim();
   return sendJson(res, 200, {
     status: 'UP',
     engine: 'Phoenix Compiler Engine v1.0',
-    geminiEnabled: !!process.env.GEMINI_API_KEY,
+    geminiEnabled: Boolean(apiKey && apiKey !== 'MY_GEMINI_API_KEY'),
     timestamp: new Date().toISOString(),
   });
 }
