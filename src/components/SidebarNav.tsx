@@ -1,12 +1,9 @@
 import React from 'react';
 import { 
   Files, 
-  Code2, 
-  Server, 
   Settings, 
   Sparkles, 
   History, 
-  Terminal,
   HelpCircle
 } from 'lucide-react';
 
@@ -23,9 +20,7 @@ export const SidebarNav: React.FC<SidebarNavProps> = ({
 }) => {
   const items = [
     { id: 'files', icon: Files, label: 'Files Explorer' },
-    { id: 'templates', icon: Code2, label: 'Algorithm Templates' },
     { id: 'ai', icon: Sparkles, label: 'AI Assistant' },
-    { id: 'springboot', icon: Server, label: 'Spring Boot Backend' },
     { id: 'history', icon: History, label: 'Execution History' },
     { id: 'settings', icon: Settings, label: 'Editor Settings' },
   ];

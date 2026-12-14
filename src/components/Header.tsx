@@ -6,15 +6,9 @@ import {
   ChevronDown, 
   Share2, 
   Save, 
-  Sun, 
-  Moon, 
-  Server, 
   MoreVertical, 
   RotateCcw, 
-  Code2, 
   Check, 
-  Terminal,
-  Zap,
   BookOpen
 } from 'lucide-react';
 import { SupportedLanguage } from '../types';
@@ -26,11 +20,8 @@ interface HeaderProps {
   onRun: () => void;
   isRunning: boolean;
   theme: 'vs-dark' | 'light' | 'hc-black';
-  onThemeToggle: () => void;
-  onOpenSpringBoot: () => void;
   onOpenShare: () => void;
   onOpenSave: () => void;
-  onOpenTemplates: () => void;
   onResetCode: () => void;
   onToggleAi: () => void;
   isAiActive: boolean;
@@ -42,11 +33,8 @@ export const Header: React.FC<HeaderProps> = ({
   onRun,
   isRunning,
   theme,
-  onThemeToggle,
-  onOpenSpringBoot,
   onOpenShare,
   onOpenSave,
-  onOpenTemplates,
   onResetCode,
   onToggleAi,
   isAiActive,
@@ -76,18 +64,6 @@ export const Header: React.FC<HeaderProps> = ({
             </div>
           </div>
         </div>
-
-        <button 
-          onClick={onOpenTemplates}
-          className={`hidden sm:flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs font-medium border transition-colors ${
-            isDark 
-              ? 'bg-slate-800/80 border-slate-700 text-slate-300 hover:bg-slate-700/80 hover:text-white' 
-              : 'bg-slate-100 border-slate-200 text-slate-700 hover:bg-slate-200'
-          }`}
-        >
-          <Zap className="w-3.5 h-3.5 text-amber-400" />
-          <span>Snippets</span>
-        </button>
       </div>
 
       {/* Center controls (Language selector, Run button, AI button) */}
@@ -227,18 +203,6 @@ export const Header: React.FC<HeaderProps> = ({
                   <RotateCcw className="w-3.5 h-3.5 text-blue-400" />
                   <span>Reset to Starter Code</span>
                 </button>
-                <button
-                  onClick={() => {
-                    onOpenTemplates();
-                    setMoreMenuOpen(false);
-                  }}
-                  className={`w-full flex items-center gap-2.5 px-3 py-2 text-xs transition-colors ${
-                    isDark ? 'hover:bg-slate-800' : 'hover:bg-slate-100'
-                  }`}
-                >
-                  <Code2 className="w-3.5 h-3.5 text-sky-400" />
-                  <span>Algorithm Templates</span>
-                </button>
                 <a
                   href={currentConfig.docsUrl}
                   target="_blank"
@@ -256,32 +220,8 @@ export const Header: React.FC<HeaderProps> = ({
         </div>
       </div>
 
-      {/* Right controls (Spring Boot Code, Theme toggle, Save, Share) */}
+      {/* Right controls (Save, Share) */}
       <div className="flex items-center gap-2">
-        {/* Spring Boot & Docker Sandbox View Button */}
-        <button
-          onClick={onOpenSpringBoot}
-          className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-medium border transition-colors ${
-            isDark
-              ? 'bg-slate-800/90 border-slate-700 text-amber-300 hover:bg-slate-700'
-              : 'bg-amber-50 border-amber-200 text-amber-800 hover:bg-amber-100'
-          }`}
-          title="View Spring Boot & Docker Architecture Code"
-        >
-          <Server className="w-3.5 h-3.5 text-amber-400" />
-          <span className="hidden md:inline font-semibold">Spring Boot & Docker</span>
-        </button>
-
-        {/* Theme Toggle */}
-        <button
-          onClick={onThemeToggle}
-          className={`p-1.5 rounded-lg border transition-colors ${
-            isDark ? 'border-slate-700 hover:bg-slate-800 text-amber-400' : 'border-slate-300 hover:bg-slate-100 text-slate-700'
-          }`}
-          title={isDark ? 'Switch to Light Theme' : 'Switch to Dark Theme'}
-        >
-          {isDark ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
-        </button>
 
         {/* Save Code */}
         <button

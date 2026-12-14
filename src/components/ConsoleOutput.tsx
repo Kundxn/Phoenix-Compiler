@@ -151,8 +151,8 @@ export const ConsoleOutput: React.FC<ConsoleOutputProps> = ({
         {isRunning ? (
           <div className="flex items-center gap-3 py-8 text-blue-400">
             <div className="w-4 h-4 border-2 border-blue-500 border-t-transparent rounded-full animate-spin" />
-            <span className="font-medium animate-pulse">
-              Spawning isolated Docker sandbox container & executing code...
+            <span className="font-medium">
+              Executing code...
             </span>
           </div>
         ) : !result ? (

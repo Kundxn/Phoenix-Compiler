@@ -8,7 +8,7 @@ import {
   Maximize2, 
   Minimize2, 
   AlignLeft,
-  FileCode
+  Terminal
 } from 'lucide-react';
 import { CodeFile, SupportedLanguage } from '../types';
 import { LANGUAGES } from '../data/languages';
@@ -25,6 +25,8 @@ interface FileTabsProps {
   isFullscreen: boolean;
   onToggleFullscreen: () => void;
   currentLanguage: SupportedLanguage;
+  isConsoleOpen?: boolean;
+  onOpenConsole?: () => void;
 }
 
 export const FileTabs: React.FC<FileTabsProps> = ({
@@ -38,7 +40,9 @@ export const FileTabs: React.FC<FileTabsProps> = ({
   isDark,
   isFullscreen,
   onToggleFullscreen,
-  currentLanguage
+  currentLanguage,
+  isConsoleOpen = true,
+  onOpenConsole,
 }) => {
   const [copied, setCopied] = React.useState(false);
   const activeFile = files.find(f => f.id === activeFileId);
@@ -141,10 +145,25 @@ export const FileTabs: React.FC<FileTabsProps> = ({
           className={`p-1.5 rounded-md transition-colors ${
             isDark ? 'text-slate-400 hover:text-slate-200 hover:bg-slate-800' : 'text-slate-600 hover:text-slate-900 hover:bg-slate-200'
           }`}
-          title={isFullscreen ? 'Exit Fullscreen' : 'Fullscreen Editor'}
+          title={isFullscreen ? 'Show Console Panel' : 'Expand Editor'}
         >
           {isFullscreen ? <Minimize2 className="w-3.5 h-3.5" /> : <Maximize2 className="w-3.5 h-3.5" />}
         </button>
+
+        {!isConsoleOpen && onOpenConsole && (
+          <button
+            onClick={onOpenConsole}
+            className={`ml-1 flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs font-medium border transition-colors whitespace-nowrap shrink-0 ${
+              isDark
+                ? 'bg-slate-800/80 border-slate-700 text-blue-400 hover:bg-slate-700 hover:text-blue-300'
+                : 'bg-white border-slate-300 text-blue-600 hover:bg-slate-50'
+            }`}
+            title="Open Console Panel"
+          >
+            <Terminal className="w-3.5 h-3.5" />
+            <span>Console</span>
+          </button>
+        )}
       </div>
     </div>
   );

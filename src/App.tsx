@@ -4,7 +4,6 @@ import {
   Terminal, 
   Sparkles, 
   FileText, 
-  Server, 
   Maximize2, 
   Minimize2,
   Code2,
@@ -28,8 +27,6 @@ import { CodeEditor } from './components/CodeEditor';
 import { ConsoleOutput } from './components/ConsoleOutput';
 import { IoPanel } from './components/IoPanel';
 import { AiAgentPanel } from './components/AiAgentPanel';
-import { SpringBootModal } from './components/SpringBootModal';
-import { TemplatesModal } from './components/TemplatesModal';
 import { SettingsModal } from './components/SettingsModal';
 import { ShareModal } from './components/ShareModal';
 import { StatusBar } from './components/StatusBar';
@@ -62,14 +59,12 @@ export default function App() {
   const [sidebarTab, setSidebarTab] = useState<string>('files');
 
   // State: UI & Splitter
-  const [theme, setTheme] = useState<'vs-dark' | 'light' | 'hc-black'>('vs-dark');
+  const [theme] = useState<'vs-dark' | 'light' | 'hc-black'>('vs-dark');
   const [splitPercent, setSplitPercent] = useState<number>(55); // 55% editor, 45% console
   const [isDragging, setIsDragging] = useState<boolean>(false);
-  const [isFullscreen, setIsFullscreen] = useState<boolean>(false);
+  const [isRightPanelOpen, setIsRightPanelOpen] = useState<boolean>(true);
 
   // State: Modals
-  const [springBootModalOpen, setSpringBootModalOpen] = useState<boolean>(false);
-  const [templatesModalOpen, setTemplatesModalOpen] = useState<boolean>(false);
   const [settingsModalOpen, setSettingsModalOpen] = useState<boolean>(false);
   const [shareModalOpen, setShareModalOpen] = useState<boolean>(false);
 
@@ -174,6 +169,7 @@ export default function App() {
     if (isRunning) return;
 
     setIsRunning(true);
+    setIsRightPanelOpen(true);
     setRightTab('console');
 
     try {
@@ -315,14 +311,18 @@ export default function App() {
         onRun={handleRun}
         isRunning={isRunning}
         theme={theme}
-        onThemeToggle={() => setTheme(isDark ? 'light' : 'vs-dark')}
-        onOpenSpringBoot={() => setSpringBootModalOpen(true)}
         onOpenShare={() => setShareModalOpen(true)}
         onOpenSave={() => setShareModalOpen(true)}
-        onOpenTemplates={() => setTemplatesModalOpen(true)}
         onResetCode={handleResetCode}
-        onToggleAi={() => setRightTab(prev => prev === 'ai' ? 'console' : 'ai')}
-        isAiActive={rightTab === 'ai'}
+        onToggleAi={() => {
+          if (!isRightPanelOpen) {
+            setIsRightPanelOpen(true);
+            setRightTab('ai');
+          } else {
+            setRightTab(prev => prev === 'ai' ? 'console' : 'ai');
+          }
+        }}
+        isAiActive={isRightPanelOpen && rightTab === 'ai'}
       />
 
       {/* Main Workspace */}
@@ -332,10 +332,11 @@ export default function App() {
           activeTab={sidebarTab}
           onSelectTab={(tab) => {
             setSidebarTab(tab);
-            if (tab === 'templates') setTemplatesModalOpen(true);
-            if (tab === 'springboot') setSpringBootModalOpen(true);
             if (tab === 'settings') setSettingsModalOpen(true);
-            if (tab === 'ai') setRightTab('ai');
+            if (tab === 'ai') {
+              setIsRightPanelOpen(true);
+              setRightTab('ai');
+            }
           }}
           isDark={isDark}
         />
@@ -344,9 +345,9 @@ export default function App() {
         <div ref={containerRef} className="flex-1 flex overflow-hidden relative">
           {/* Left Panel: File Tabs & Code Editor */}
           <div 
-            style={{ width: `${splitPercent}%` }}
-            className={`h-full flex flex-col overflow-hidden border-r transition-colors ${
-              isDark ? 'border-slate-800' : 'border-slate-300'
+            style={{ width: isRightPanelOpen ? `${splitPercent}%` : '100%' }}
+            className={`h-full flex flex-col overflow-hidden transition-colors ${
+              isRightPanelOpen ? (isDark ? 'border-r border-slate-800' : 'border-r border-slate-300') : ''
             }`}
           >
             {/* File Tab Strip */}
@@ -359,9 +360,14 @@ export default function App() {
               onFormatCode={handleFormatCode}
               onResetCode={handleResetCode}
               isDark={isDark}
-              isFullscreen={isFullscreen}
-              onToggleFullscreen={() => setIsFullscreen(!isFullscreen)}
+              isFullscreen={!isRightPanelOpen}
+              onToggleFullscreen={() => setIsRightPanelOpen(prev => !prev)}
               currentLanguage={currentLanguage}
+              isConsoleOpen={isRightPanelOpen}
+              onOpenConsole={() => {
+                setIsRightPanelOpen(true);
+                setRightTab('console');
+              }}
             />
 
             {/* Code Editor */}
@@ -377,91 +383,94 @@ export default function App() {
             </div>
           </div>
 
-          {/* Draggable Vertical Divider Splitter */}
-          <div
-            onMouseDown={handleMouseDown}
-            className={`w-1.5 h-full cursor-col-resize flex items-center justify-center hover:bg-blue-500 transition-colors z-20 ${
-              isDragging ? 'bg-blue-500' : isDark ? 'bg-slate-800/80' : 'bg-slate-200'
-            }`}
-            title="Drag to resize panels"
-          >
-            <div className="w-0.5 h-8 bg-slate-500/40 rounded-full" />
-          </div>
-
-          {/* Right Panel: Tabbed Console, I/O, AI Agent */}
-          <div 
-            style={{ width: `${100 - splitPercent}%` }}
-            className="h-full flex flex-col overflow-hidden"
-          >
-            {/* Right Top Tab Strip (OneCompiler Style) */}
-            <div className={`h-10 px-2 border-b flex items-center justify-between select-none ${
-              isDark ? 'bg-[#1E293B] border-slate-800' : 'bg-slate-100 border-slate-200'
-            }`}>
-              <div className="flex items-center gap-1">
-                {/* Console Tab */}
-                <button
-                  onClick={() => setRightTab('console')}
-                  className={`flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-semibold transition-all ${
-                    rightTab === 'console'
-                      ? isDark 
-                        ? 'bg-[#0F172A] text-blue-400 shadow-sm border-b-2 border-blue-500' 
-                        : 'bg-white text-blue-600 shadow-sm border-b-2 border-blue-500'
-                      : isDark
-                        ? 'text-slate-400 hover:text-slate-200 hover:bg-slate-800/60'
-                        : 'text-slate-600 hover:text-slate-900 hover:bg-slate-200'
-                  }`}
-                >
-                  <Terminal className="w-3.5 h-3.5" />
-                  <span>Console</span>
-                </button>
-
-                {/* I/O Tab */}
-                <button
-                  onClick={() => setRightTab('io')}
-                  className={`flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-semibold transition-all ${
-                    rightTab === 'io'
-                      ? isDark 
-                        ? 'bg-[#0F172A] text-blue-400 shadow-sm border-b-2 border-blue-500' 
-                        : 'bg-white text-blue-600 shadow-sm border-b-2 border-blue-500'
-                      : isDark
-                        ? 'text-slate-400 hover:text-slate-200 hover:bg-slate-800/60'
-                        : 'text-slate-600 hover:text-slate-900 hover:bg-slate-200'
-                  }`}
-                >
-                  <FileText className="w-3.5 h-3.5" />
-                  <span>I/O</span>
-                </button>
-
-                {/* AI Agent Tab */}
-                <button
-                  onClick={() => setRightTab('ai')}
-                  className={`flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-semibold transition-all ${
-                    rightTab === 'ai'
-                      ? isDark 
-                        ? 'bg-[#0F172A] text-emerald-400 shadow-sm border-b-2 border-emerald-500' 
-                        : 'bg-white text-emerald-600 shadow-sm border-b-2 border-emerald-500'
-                      : isDark
-                        ? 'text-slate-400 hover:text-slate-200 hover:bg-slate-800/60'
-                        : 'text-slate-600 hover:text-slate-900 hover:bg-slate-200'
-                  }`}
-                >
-                  <Sparkles className="w-3.5 h-3.5 text-emerald-400" />
-                  <span>AI Agent</span>
-                </button>
+          {isRightPanelOpen && (
+            <>
+              {/* Draggable Vertical Divider Splitter */}
+              <div
+                onMouseDown={handleMouseDown}
+                className={`w-1.5 h-full cursor-col-resize flex items-center justify-center hover:bg-blue-500 transition-colors z-20 ${
+                  isDragging ? 'bg-blue-500' : isDark ? 'bg-slate-800/80' : 'bg-slate-200'
+                }`}
+                title="Drag to resize panels"
+              >
+                <div className="w-0.5 h-8 bg-slate-500/40 rounded-full" />
               </div>
 
-              {/* Spring Boot Backend Quick Link */}
-              <button
-                onClick={() => setSpringBootModalOpen(true)}
-                className={`flex items-center gap-1 px-2 py-1 rounded text-[11px] font-medium transition-colors ${
-                  isDark ? 'text-blue-400 hover:bg-blue-950/40' : 'text-blue-700 hover:bg-blue-100'
-                }`}
-                title="Inspect Java Spring Boot & Docker Architecture"
+              {/* Right Panel: Tabbed Console, I/O, AI Agent */}
+              <div 
+                style={{ width: `${100 - splitPercent}%` }}
+                className="h-full flex flex-col overflow-hidden"
               >
-                <Server className="w-3 h-3 text-blue-400" />
-                <span className="hidden xl:inline">Spring Boot & Docker</span>
-              </button>
-            </div>
+                {/* Right Top Tab Strip (OneCompiler Style) */}
+                <div className={`h-10 px-2 border-b flex items-center justify-between select-none ${
+                  isDark ? 'bg-[#1E293B] border-slate-800' : 'bg-slate-100 border-slate-200'
+                }`}>
+                  <div className="flex items-center gap-1">
+                    {/* Console Tab */}
+                    <button
+                      onClick={() => setRightTab('console')}
+                      className={`flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-semibold transition-all ${
+                        rightTab === 'console'
+                          ? isDark 
+                            ? 'bg-[#0F172A] text-blue-400 shadow-sm border-b-2 border-blue-500' 
+                            : 'bg-white text-blue-600 shadow-sm border-b-2 border-blue-500'
+                          : isDark
+                            ? 'text-slate-400 hover:text-slate-200 hover:bg-slate-800/60'
+                            : 'text-slate-600 hover:text-slate-900 hover:bg-slate-200'
+                      }`}
+                    >
+                      <Terminal className="w-3.5 h-3.5" />
+                      <span>Console</span>
+                    </button>
+
+                    {/* I/O Tab */}
+                    <button
+                      onClick={() => setRightTab('io')}
+                      className={`flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-semibold transition-all ${
+                        rightTab === 'io'
+                          ? isDark 
+                            ? 'bg-[#0F172A] text-blue-400 shadow-sm border-b-2 border-blue-500' 
+                            : 'bg-white text-blue-600 shadow-sm border-b-2 border-blue-500'
+                          : isDark
+                            ? 'text-slate-400 hover:text-slate-200 hover:bg-slate-800/60'
+                            : 'text-slate-600 hover:text-slate-900 hover:bg-slate-200'
+                      }`}
+                    >
+                      <FileText className="w-3.5 h-3.5" />
+                      <span>I/O</span>
+                    </button>
+
+                    {/* AI Agent Tab */}
+                    <button
+                      onClick={() => setRightTab('ai')}
+                      className={`flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-semibold transition-all ${
+                        rightTab === 'ai'
+                          ? isDark 
+                            ? 'bg-[#0F172A] text-emerald-400 shadow-sm border-b-2 border-emerald-500' 
+                            : 'bg-white text-emerald-600 shadow-sm border-b-2 border-emerald-500'
+                          : isDark
+                            ? 'text-slate-400 hover:text-slate-200 hover:bg-slate-800/60'
+                            : 'text-slate-600 hover:text-slate-900 hover:bg-slate-200'
+                      }`}
+                    >
+                      <Sparkles className="w-3.5 h-3.5 text-emerald-400" />
+                      <span>AI Agent</span>
+                    </button>
+                  </div>
+
+                  <button
+                    onClick={() => setIsRightPanelOpen(false)}
+                    className={`p-1.5 rounded-md transition-colors ${
+                      isDark
+                        ? 'text-slate-400 hover:text-slate-100 hover:bg-slate-800'
+                        : 'text-slate-500 hover:text-slate-900 hover:bg-slate-200'
+                    }`}
+                    title="Close console panel"
+                    aria-label="Close console panel"
+                  >
+                    <X className="w-4 h-4" />
+                  </button>
+                </div>
 
             {/* Right Panel View Body */}
             <div className="flex-1 overflow-hidden relative">
@@ -517,6 +526,8 @@ export default function App() {
               )}
             </div>
           </div>
+            </>
+          )}
         </div>
       </div>
 
@@ -528,24 +539,6 @@ export default function App() {
       />
 
       {/* Modals */}
-      <SpringBootModal
-        isOpen={springBootModalOpen}
-        onClose={() => setSpringBootModalOpen(false)}
-        isDark={isDark}
-      />
-
-      <TemplatesModal
-        isOpen={templatesModalOpen}
-        onClose={() => setTemplatesModalOpen(false)}
-        onSelectTemplate={(code, lang) => {
-          if (lang !== currentLanguage) {
-            handleLanguageChange(lang);
-          }
-          handleCodeChange(code);
-        }}
-        isDark={isDark}
-      />
-
       <SettingsModal
         isOpen={settingsModalOpen}
         onClose={() => setSettingsModalOpen(false)}
